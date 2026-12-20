@@ -4,6 +4,7 @@
 #include <PubSubClient.h>
 #include <LiquidCrystal_I2C.h>
 #include <ESP32Servo.h>
+#include "secrets.h" // identifiants MQTT (fichier ignore par Git)
 
 
 // LEDs globales du parking
@@ -14,14 +15,15 @@
 const char* mqtt_server = "host.wokwi.internal";
 const int mqtt_port = 1883;
 
-const char* mqtt_user = "smartparking";
-const char* mqtt_password = "NaSsira22";
+const char* mqtt_user = MQTT_USER;
+const char* mqtt_password = MQTT_PASSWORD;
 
 // Topics MQTT
 const char* topic_P01 = "smartparking/places/P01";
 const char* topic_P02 = "smartparking/places/P02";
 const char* topic_barriere = "smartparking/barriere/commande";
 const char* topic_etat_barriere = "smartparking/barriere/etat";
+const char* topic_status = "smartparking/status/esp32_acces";
 
 
 // Client Wi-Fi
@@ -87,8 +89,20 @@ void callback(char* topic, byte* payload, unsigned int length) {
                 publierEtatBarriere();
 
             } else {
-                Serial.println("Parking complet - Acces refuse");
+                Serial.println("[TENTATIVE] Parking complet - Acces refuse");
             }
+        }
+
+        // SORTIE et URGENCE : ouvrir meme si le parking est complet
+        else if (message == "SORTIE" || message == "URGENCE") {
+
+            Serial.print("Ouverture de la barriere - Commande : ");
+            Serial.println(message);
+
+            barriere.write(90);
+            barriereOuverte = true;
+
+            publierEtatBarriere();
         }
 
         else if (message == "FERMER") {
@@ -99,6 +113,11 @@ void callback(char* topic, byte* payload, unsigned int length) {
             barriereOuverte = false;
 
             publierEtatBarriere();
+        }
+
+        else {
+            Serial.print("[ERREUR] Commande inconnue : ");
+            Serial.println(message);
         }
     }
 
@@ -145,7 +164,7 @@ void publierEtatBarriere() {
     if (resultat) {
         Serial.println(etat);
     } else {
-        Serial.println("Echec de publication");
+        Serial.println("[ERREUR] Echec de publication");
     }
 }
 
@@ -154,11 +173,19 @@ void reconnectMQTT() {
 
     while (!client.connected()) {
 
-        Serial.print("Connexion au broker MQTT...");
+        Serial.println("[TENTATIVE] Connexion au broker MQTT...");
 
-        if (client.connect("ESP32_Acces", mqtt_user, mqtt_password)) {
+        // LWT : le broker publie "offline" a notre place si la connexion est perdue
+        if (client.connect("ESP32_Acces", mqtt_user, mqtt_password,
+                           topic_status, 1, true, "offline")) {
 
-            Serial.println("Connexion MQTT reussie !");
+            Serial.println("[CONNEXION] Connexion MQTT reussie !");
+
+            // Signaler que l'objet est en ligne (message conserve par le broker)
+            client.publish(topic_status, "online", true);
+
+            // Renvoyer l'etat reel de la barriere apres un demarrage ou une coupure
+            publierEtatBarriere();
 
             // S'abonner aux topics MQTT
             bool subP01 = client.subscribe(topic_P01);
@@ -178,7 +205,7 @@ void reconnectMQTT() {
 
         else {
 
-            Serial.print("Echec MQTT, code : ");
+            Serial.print("[ERREUR] Echec MQTT, code : ");
             Serial.println(client.state());
 
             Serial.println("Nouvelle tentative dans 5 secondes...");
@@ -216,7 +243,7 @@ void setup() {
     // Connexion Wi-Fi
     WiFi.begin("Wokwi-GUEST", "");
 
-    Serial.print("Connexion Wi-Fi");
+    Serial.print("[TENTATIVE] Connexion Wi-Fi");
 
     while (WiFi.status() != WL_CONNECTED) {
         delay(500);
@@ -224,12 +251,12 @@ void setup() {
     }
 
     Serial.println();
-    Serial.println("Wi-Fi connecte avec succes !");
+    Serial.println("[CONNEXION] Wi-Fi connecte avec succes !");
 
     // Configuration du broker MQTT
     client.setServer(mqtt_server, mqtt_port);
     // Configuration du Keep Alive MQTT
-    client.setKeepAlive(60); 
+    client.setKeepAlive(10);
 
     // Associer la fonction callback
     client.setCallback(callback);
@@ -244,6 +271,7 @@ void loop() {
 
     // Verifier la connexion MQTT
     if (!client.connected()) {
+        Serial.println("[COUPURE] Connexion MQTT perdue");
         reconnectMQTT();
     }
 

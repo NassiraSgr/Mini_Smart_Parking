@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View, Pressable } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { TextInput, FlatList } from 'react-native';
+
+import { BottomTabInset } from '@/constants/theme';
+import { useAuth } from '@/context/auth-context';
+import { useJournal } from '@/context/journal-context';
+import { WS_URL } from '@/services/api';
 
 
 type ParkingState = {
@@ -9,72 +13,116 @@ type ParkingState = {
   P02: string;
   barriere: string;
 };
-
-const API_URL = 'http://192.168.1.106:3000';
-const WS_URL = 'ws://192.168.1.106:3000';
-
+// Commandes de la barrière (admin seulement)
+const COMMANDES = [
+  { commande: 'OUVRIR', nom: 'Ouvrir' },
+  { commande: 'FERMER', nom: 'Fermer' },
+  { commande: 'SORTIE', nom: 'Sortie' },
+  { commande: 'URGENCE', nom: 'Urgence' },
+];
+// Délai avant une nouvelle tentative de connexion WebSocket
+const DELAI_RECONNEXION_MS = 3000;
+// Code envoyé par le serveur quand le token est refusé
+const CODE_TOKEN_REFUSE = 4001;
+// Noms affichés pour les objets du parking
+const NOMS_OBJETS: Record<string, string> = {
+  esp32_places: 'ESP32 des places',
+  esp32_acces: 'ESP32 de la barrière',
+};
+// Définir l'état initial du parking
 const INITIAL_STATE: ParkingState = {
   P01: 'Inconnu',
   P02: 'Inconnu',
   barriere: 'Inconnue',
 };
-
+// Composant principal de l'application
 export default function Index() {
-  const [parking, setParking] = useState<ParkingState>(INITIAL_STATE);
-  const [loading, setLoading] = useState(true);
+  const [parking, setParking] = useState<ParkingState>(INITIAL_STATE);// État du parking( barriere ouverte ou fermer et aussi les places libres ou occuppés)
+  const { session, deconnecter, appeler } = useAuth();
+  const { ajouterEvenement } = useJournal();
+  const [connecte, setConnecte] = useState(false);// WebSocket connecté ou non
+  const [message, setMessage] = useState({ texte: '', erreur: false });// Résultat de la dernière commande
+  const token = session?.token;
+  const estAdmin = session?.role === 'admin';
 
+// Connexion WebSocket avec le token : le serveur envoie d'abord l'état complet, puis les mises à jour
   useEffect(() => {
-    const recupererEtatParking = async () => {
-      try {
-        const response = await fetch(`${API_URL}/api/parking`);
-        const resultat = await response.json();
+    if (!token) return;
 
-        if (resultat.success) {
-          setParking(resultat.data);
-          console.log('Etat du parking recu :', resultat.data);
+    let ws: WebSocket;
+    let minuterie: ReturnType<typeof setTimeout>;
+    let arrete = false; // écran fermé ou déconnexion volontaire
+    let coupureTracee = false; // une seule trace par coupure
+
+    const connecterWebSocket = () => {
+      ws = new WebSocket(`${WS_URL}/?token=${encodeURIComponent(token)}`);
+
+      ws.onmessage = (event) => {// Lorsque le serveur envoie un message, le traiter
+        if (arrete) return;
+        const recu = JSON.parse(event.data);// Convertir le message JSON en objet JavaScript
+
+        // Premier message : le token est accepté
+        if (recu.type === 'CONNECTION') {
+          setConnecte(true);
+          if (coupureTracee) {
+            ajouterEvenement('RECONNEXION', 'Connexion au serveur rétablie.');
+            coupureTracee = false;
+          }
         }
-      } catch (error) {
-        console.error('Erreur de connexion au serveur :', error);
-      } finally {
-        setLoading(false);
-      }
-    };
 
-    recupererEtatParking();
-  }, []);
-
-  useEffect(() => {
-    const ws = new WebSocket(WS_URL);
-
-    ws.onopen = () => {
-      console.log('Connexion WebSocket etablie !');
-    };
-
-    ws.onmessage = (event) => {
-      const message = JSON.parse(event.data);
-
-      if (message.type === 'MQTT_UPDATE') {
-        const { topic, value } = message;
-
-        if (topic === 'smartparking/places/P01') {
-          setParking((ancien) => ({ ...ancien, P01: value }));
-        } else if (topic === 'smartparking/places/P02') {
-          setParking((ancien) => ({ ...ancien, P02: value }));
-        } else if (topic === 'smartparking/barriere/etat') {
-          setParking((ancien) => ({ ...ancien, barriere: value }));
+        // État complet, envoyé aussi après une reconnexion
+        if (recu.type === 'PARKING_STATE') {
+          setParking(recu.data);
         }
-      }
+
+        if (recu.type === 'MQTT_UPDATE') {
+          const { topic, value } = recu;// Extraire le topic et la valeur du message
+
+          if (topic === 'smartparking/places/P01') {
+            setParking((ancien) => ({ ...ancien, P01: value }));
+          } else if (topic === 'smartparking/places/P02') {
+            setParking((ancien) => ({ ...ancien, P02: value }));
+          } else if (topic === 'smartparking/barriere/etat') {
+            setParking((ancien) => ({ ...ancien, barriere: value }));
+          } else if (topic.startsWith('smartparking/status/')) {
+            const nom = NOMS_OBJETS[topic.split('/').pop()];
+            if (nom && value === 'offline') {
+              ajouterEvenement('COUPURE', `${nom} hors ligne.`);
+            } else if (nom) {
+              ajouterEvenement('RECONNEXION', `${nom} en ligne.`);
+            }
+          }
+        }
+      };
+
+      ws.onclose = (event) => {// Connexion perdue ou refusée
+        if (arrete) return;
+        setConnecte(false);
+
+        // Token refusé ou expiré : retour à l'écran de connexion
+        if (event.code === CODE_TOKEN_REFUSE) {
+          ajouterEvenement('REFUS', 'Session refusée par le serveur.');
+          deconnecter('Votre session a expiré. Reconnectez-vous.');
+          return;
+        }
+
+        if (!coupureTracee) {
+          coupureTracee = true;
+          ajouterEvenement('COUPURE', 'Serveur injoignable, reconnexion automatique en cours.');
+        }
+        minuterie = setTimeout(connecterWebSocket, DELAI_RECONNEXION_MS);
+      };
     };
 
-    ws.onerror = (error) => {
-      console.error('Erreur WebSocket :', error);
-    };
+    connecterWebSocket();
 
-    return () => {
+    return () => {// Nettoyer la connexion WebSocket lorsque le composant est démonté
+      arrete = true;
+      clearTimeout(minuterie);
       ws.close();
     };
-  }, []);
-
+  }, [token, ajouterEvenement, deconnecter]);
+  // Calculer le nombre de places libres et occupées
   const places = [parking.P01, parking.P02];
 
   const total = 2;
@@ -85,70 +133,51 @@ export default function Index() {
     (etat) => etat === 'Occupee' || etat === 'Occupée',
   ).length;
 
-  const parkingComplet = libres === 0;
-
+  const parkingComplet = occupees >= total;
+  // Déterminer l'état global du parking
   const etatGlobal = parkingComplet
     ? 'Parking complet'
-    : 'Places disponibles';
+    : libres > 0
+      ? 'Places disponibles'
+      : 'État des places inconnu';
 
-
-  const ouvrirBarriere = async () => {
-      try {
-        const response = await fetch(`${API_URL}/api/barriere`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            commande: 'OUVRIR',
-          }),
-        });
-
-        const resultat = await response.json();
-
-        console.log('Commande ouverture :', resultat);
-      } catch (error) {
-        console.error('Erreur ouverture barriere :', error);
-      }
-    };
-
-  const fermerBarriere = async () => {
+  // Envoyer une commande de barrière à l'API (OUVRIR, FERMER, SORTIE ou URGENCE)
+  const envoyerCommande = async (commande: string) => {
     try {
-      const response = await fetch(`${API_URL}/api/barriere`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          commande: 'FERMER',
-        }),
-      });
-
-      const resultat = await response.json();
-
-      console.log('Commande fermeture :', resultat);
+      await appeler('/api/barriere', { commande });
+      setMessage({ texte: `Commande ${commande} envoyée.`, erreur: false });
     } catch (error) {
-      console.error('Erreur fermeture barriere :', error);
+      setMessage({ texte: (error as Error).message, erreur: true });
     }
   };
 
-  const toggleBarriere = () => {
-    if (parking.barriere === 'OUVERTE') {
-      fermerBarriere();
-    } else {
-      ouvrirBarriere();
-    }
-  };
   return (
     <SafeAreaView style={styles.safeArea}>
-      <View style={styles.mainContainer}>
+      <ScrollView contentContainerStyle={styles.mainContainer}>
         {/* Zone 1 : Header */}
         <View style={styles.headerZone}>
           <Text style={styles.headerText}>Smart Parking</Text>
           <Text style={styles.subtitle}>
             Gestion intelligente du parking du campus
           </Text>
+          <View style={styles.sessionRow}>
+            <Text style={styles.subtitle}>
+              {session?.username} ({session?.role})
+            </Text>
+            <Pressable onPress={() => deconnecter()} hitSlop={10}>
+              <Text style={styles.logoutText}>Se déconnecter</Text>
+            </Pressable>
+          </View>
         </View>
+
+        {/* Serveur injoignable : les valeurs affichées peuvent être anciennes */}
+        {!connecte ? (
+          <View style={styles.offlineBanner}>
+            <Text style={styles.errorText}>
+              Connexion au serveur en cours... Les états affichés peuvent être anciens.
+            </Text>
+          </View>
+        ) : null}
 
         {/* Zone 2 : Recherche */}
         {/* <View style={styles.searchZone}>
@@ -206,20 +235,16 @@ export default function Index() {
         <View style={styles.listZone}>
           <Text style={styles.sectionTitle}>Liste des places</Text>
 
-          <FlatList
-            data={[
-              { id: 'P01', state: parking.P01 },
-              { id: 'P02', state: parking.P02 },
-            ]}
-            keyExtractor={(item) => item.id}
-            renderItem={({ item }) => (
-              <View style={styles.spotRow}>
-                <Text style={styles.spotText}>
-                  {item.id} - {item.state}
-                </Text>
-              </View>
-            )}
-          />
+          {[
+            { id: 'P01', state: parking.P01 },
+            { id: 'P02', state: parking.P02 },
+          ].map((item) => (
+            <View key={item.id} style={styles.spotRow}>
+              <Text style={styles.spotText}>
+                {item.id} - {item.state}
+              </Text>
+            </View>
+          ))}
         </View>
         {/* Zone 5 : Actions */}
         <View style={styles.actionsZone}>
@@ -227,22 +252,43 @@ export default function Index() {
             <Text style={styles.primaryButtonText}>Voir sur la carte</Text>
           </View>
 
-          <Pressable
-            style={styles.secondaryButton}
-            onPress={toggleBarriere}
-          >
-            <Text style={styles.secondaryButtonText}>
-              {
-                parking.barriere === 'OUVERTE' ? 'Fermer la barrière' : 'Ouvrir la barrière'
-              }
+          {/* Commandes de la barrière : admin seulement */}
+          {estAdmin ? (
+            <View style={styles.commandsRow}>
+              {COMMANDES.map(({ commande, nom }) => (
+                <Pressable
+                  key={commande}
+                  style={[
+                    styles.secondaryButton,
+                    styles.commandButton,
+                    commande === 'URGENCE' && styles.urgencyButton,
+                  ]}
+                  onPress={() => envoyerCommande(commande)}
+                >
+                  <Text
+                    style={[
+                      styles.secondaryButtonText,
+                      commande === 'URGENCE' && styles.errorText,
+                    ]}
+                  >
+                    {nom}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+
+          {message.texte ? (
+            <Text style={message.erreur ? styles.errorText : styles.successText}>
+              {message.texte}
             </Text>
-          </Pressable>
+          ) : null}
         </View>
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
-
+// Styles pour l'application  
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
@@ -250,13 +296,53 @@ const styles = StyleSheet.create({
   },
 
   mainContainer: {
-    flex: 1,
+    flexGrow: 1,
     padding: 16,
+    paddingBottom: BottomTabInset + 16,
     gap: 16,
   },
 
   headerZone: {
     gap: 5,
+  },
+
+  sessionRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+
+  logoutText: {
+    color: '#0066FF',
+    fontWeight: 'bold',
+  },
+
+  offlineBanner: {
+    backgroundColor: '#FEE2E2',
+    borderRadius: 12,
+    padding: 12,
+  },
+
+  errorText: {
+    color: '#B91C1C',
+  },
+
+  successText: {
+    color: '#166534',
+  },
+
+  commandsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+
+  commandButton: {
+    flexGrow: 1,
+    flexBasis: '45%',
+  },
+
+  urgencyButton: {
+    borderColor: '#B91C1C',
   },
 
   headerText: {

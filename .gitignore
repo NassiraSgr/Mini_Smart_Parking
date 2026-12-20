@@ -1,0 +1,11 @@
+# Fichiers contenant des mots de passe
+.env
+secrets.h
+Broker/passwd
+
+# Base de donnees de l'audit
+*.db
+*.db-journal
+
+# Journal du broker
+Broker/mosquitto.log

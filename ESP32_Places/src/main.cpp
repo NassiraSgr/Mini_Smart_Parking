@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <PubSubClient.h>
+#include "secrets.h" // identifiants MQTT (fichier ignore par Git)
 
 #define TRIG_P01 5
 #define ECHO_P01 18
@@ -18,22 +19,45 @@
 // ===== CONFIGURATION MQTT =====
 
 // Informations du broker MQTT
-const char* mqtt_server = "host.wokwi.internal";
+const char* mqtt_server = "192.168.137.187";
 const int mqtt_port = 1883;
 
-const char* mqtt_user = "smartparking";
-const char* mqtt_password = "NaSsira22";
+const char* mqtt_user = MQTT_USER;
+const char* mqtt_password = MQTT_PASSWORD;
 
 // Topics MQTT
 const char* topic_P01 = "smartparking/places/P01";
 const char* topic_P02 = "smartparking/places/P02";
+const char* topic_status = "smartparking/status/esp32_places";
+
+// Nombre de mesures identiques avant de valider un changement d'etat
+const int NB_MESURES = 3;
+
+// Resultats possibles d'une mesure
+const int ETAT_INCONNU = -2;
+const int ERREUR_CAPTEUR = -1;
+const int ETAT_LIBRE = 0;
+const int ETAT_OCCUPEE = 1;
+
+// Suivi de l'anti-rebond pour une place
+struct SuiviPlace {
+    int derniereMesure;   // resultat de la derniere mesure
+    int compteur;         // nombre de mesures identiques a la suite
+    int etatPublie;       // dernier etat valide publie (Libre / Occupee)
+    bool enErreur;        // capteur en erreur (pour ne l'afficher qu'une fois)
+};
+
+SuiviPlace suiviP01 = {ETAT_INCONNU, 0, ETAT_INCONNU, false};
+SuiviPlace suiviP02 = {ETAT_INCONNU, 0, ETAT_INCONNU, false};
+
+void republierEtats();
 
 // Client Wi-Fi et client MQTT
 WiFiClient espClient;
 PubSubClient client(espClient);
 
 
-
+//Fonction qui permet de musuré la distance
 float mesurerDistance(int trigPin, int echoPin) {
 
     digitalWrite(trigPin, LOW);
@@ -43,7 +67,7 @@ float mesurerDistance(int trigPin, int echoPin) {
     delayMicroseconds(10);
 
     digitalWrite(trigPin, LOW);
-
+//mesure la durée du signal (d'echo) reçu par le capteur ultrason
     long duree = pulseIn(echoPin, HIGH, 30000);
 
     // Afficher la durée brute reçue
@@ -53,17 +77,17 @@ float mesurerDistance(int trigPin, int echoPin) {
     Serial.print(echoPin);
     Serial.print(" | Duree : ");
     Serial.println(duree);
-
+    //
     if (duree == 0) {
         return -1;
     }
 
-    float distance = (duree * 0.0343) / 2.0;
+    float distance = (duree * 0.0343) / 2.0; //convention en cm
 
     return distance;
 }
 
-
+// Fonction pour déterminer si une place est occupée en fonction de la distance mesurée
 bool estOccupee(float distance) {
 
     const float SEUIL_OCCUPATION = 50.0;
@@ -74,7 +98,7 @@ bool estOccupee(float distance) {
 
     return distance < SEUIL_OCCUPATION;
 }
-
+// Fonction pour gérer l'état des LEDs en fonction de la distance mesurée
 void gererLEDs(float distance, int ledRouge, int ledVerte) {
 
     if (distance == -1) {
@@ -94,20 +118,28 @@ void gererLEDs(float distance, int ledRouge, int ledVerte) {
     }
 }
 
-
+// Fonction pour se reconnecter au broker MQTT si la connexion est perdue
 void reconnectMQTT() {
-
+   
     while (!client.connected()) {
 
-        Serial.print("Connexion au broker MQTT...");
+        Serial.println("[TENTATIVE] Connexion au broker MQTT...");
 
-        if (client.connect("ESP32_Places", mqtt_user, mqtt_password)) {
+        // LWT : le broker publie "offline" a notre place si la connexion est perdue
+        if (client.connect("ESP32_Places", mqtt_user, mqtt_password,
+                           topic_status, 1, true, "offline")) {
 
-            Serial.println("Connexion MQTT reussie !");
+            Serial.println("[CONNEXION] Connexion MQTT reussie !");
+
+            // Signaler que l'objet est en ligne (message conserve par le broker)
+            client.publish(topic_status, "online", true);
+
+            // Renvoyer les derniers etats connus apres une coupure
+            republierEtats();
 
         } else {
 
-            Serial.print("Echec MQTT, code : ");
+            Serial.print("[ERREUR] Echec MQTT, code : ");
             Serial.println(client.state());
 
             Serial.println("Nouvelle tentative dans 5 secondes...");
@@ -116,17 +148,75 @@ void reconnectMQTT() {
     }
 }
 
-
+// Fonction pour publier l'état d'une place sur MQTT
 void publierEtatParking(const char* topic, bool occupee) {
 
     const char* etat = occupee ? "Occupee" : "Libre";
 
-    client.publish(topic, etat, true);
+    bool resultat = client.publish(topic, etat, true);
 
-    Serial.print("Publication MQTT | Topic : ");
+    Serial.print(resultat ? "Publication MQTT | Topic : " : "[ERREUR] Echec de publication | Topic : ");
     Serial.print(topic);
     Serial.print(" | Etat : ");
     Serial.println(etat);
+}
+
+// Fonction pour renvoyer les derniers etats valides apres une reconnexion
+void republierEtats() {
+
+    if (suiviP01.etatPublie != ETAT_INCONNU) {
+        publierEtatParking(topic_P01, suiviP01.etatPublie == ETAT_OCCUPEE);
+    }
+
+    if (suiviP02.etatPublie != ETAT_INCONNU) {
+        publierEtatParking(topic_P02, suiviP02.etatPublie == ETAT_OCCUPEE);
+    }
+}
+
+// Fonction anti-rebond : publie seulement si l'etat change
+// et si les 3 dernieres mesures sont identiques
+void traiterMesure(const char* nom, const char* topic, float distance, SuiviPlace &suivi) {
+
+    int mesure;
+
+    if (distance == -1) {
+        mesure = ERREUR_CAPTEUR;
+    } else {
+        mesure = estOccupee(distance) ? ETAT_OCCUPEE : ETAT_LIBRE;
+    }
+
+    // Compter les mesures identiques a la suite
+    if (mesure == suivi.derniereMesure) {
+        if (suivi.compteur < NB_MESURES) {
+            suivi.compteur++;
+        }
+    } else {
+        suivi.derniereMesure = mesure;
+        suivi.compteur = 1;
+    }
+
+    // Pas encore assez de mesures identiques
+    if (suivi.compteur < NB_MESURES) {
+        return;
+    }
+
+    // Erreur capteur : on garde le dernier etat valide, on ne publie pas "Libre"
+    if (mesure == ERREUR_CAPTEUR) {
+        if (!suivi.enErreur) {
+            Serial.print("[ERREUR] Capteur sans reponse : ");
+            Serial.println(nom);
+            suivi.enErreur = true;
+        }
+        return;
+    }
+
+    suivi.enErreur = false;
+
+    // Publier uniquement si l'etat a change
+    if (mesure != suivi.etatPublie) {
+        suivi.etatPublie = mesure;
+        publierEtatParking(topic, mesure == ETAT_OCCUPEE);
+    }
 }
 
 // Fonction exécutée une seule fois au démarrage
@@ -136,7 +226,7 @@ void setup() {
     Serial.begin(115200);
     // Connexion au Wi-Fi de Wokwi
     Serial.println();
-    Serial.println("Connexion au Wi-Fi...");
+    Serial.println("[TENTATIVE] Connexion au Wi-Fi...");
 
     WiFi.begin("Wokwi-GUEST", "");//demander a esp32 de se connecter au wifi wokwi
 
@@ -146,13 +236,15 @@ void setup() {
     }
 
     Serial.println();
-    Serial.println("Wi-Fi connecte avec succes !");
+    Serial.println("[CONNEXION] Wi-Fi connecte avec succes !");
     Serial.print("Adresse IP : ");
     Serial.println(WiFi.localIP());//affiche l'adresse ip attribue a esp32
 
 
     // Configuration du serveur MQTT
     client.setServer(mqtt_server, mqtt_port);
+    // Keep Alive court pour detecter rapidement une coupure (LWT)
+    client.setKeepAlive(10);
 
     // Connexion au broker MQTT
     reconnectMQTT();
@@ -173,45 +265,13 @@ void setup() {
 
 }
 
-// Fonction exécutée continuellement
-
-// void loop() {
-
-//     // Mesurer la distance de la place P01
-//     float distanceP01 = mesurerDistance(TRIG_P01, ECHO_P01);
-
-//     // Mesurer la distance de la place P02
-//     float distanceP02 = mesurerDistance(TRIG_P02, ECHO_P02);
-
-//     // Afficher les résultats
-//     Serial.println("===== SMART PARKING =====");
-
-//     if (distanceP01 == -1) {
-//         Serial.println("P01 : Aucune mesure recue");
-//     } else {
-//         Serial.print("P01 : ");
-//         Serial.print(distanceP01);
-//         Serial.println(" cm");
-//     }
-
-//     if (distanceP02 == -1) {
-//         Serial.println("P02 : Aucune mesure recue");
-//     } else {
-//         Serial.print("P02 : ");
-//         Serial.print(distanceP02);
-//         Serial.println(" cm");
-//     }
-
-//     Serial.println("=========================");
-
-//     delay(1000);
-// }
 
 
 void loop() {
 
     // Vérifier la connexion MQTT
     if (!client.connected()) {
+        Serial.println("[COUPURE] Connexion MQTT perdue");
         reconnectMQTT();
     }
 
@@ -220,13 +280,10 @@ void loop() {
     float distanceP01 = mesurerDistance(TRIG_P01, ECHO_P01);
     float distanceP02 = mesurerDistance(TRIG_P02, ECHO_P02);
 
-    // Déterminer l'état de chaque place
-    bool occupeeP01 = estOccupee(distanceP01);
-    bool occupeeP02 = estOccupee(distanceP02);
+    // Valider les mesures et publier les changements d'état sur MQTT
+    traiterMesure("P01", topic_P01, distanceP01, suiviP01);
+    traiterMesure("P02", topic_P02, distanceP02, suiviP02);
 
-    // Publier les états sur MQTT
-    publierEtatParking(topic_P01, occupeeP01);
-    publierEtatParking(topic_P02, occupeeP02);
     // Gestion des LEDs de P01
     gererLEDs(distanceP01, LED_RED_P01, LED_GREEN_P01);
 

@@ -1,0 +1,26 @@
+# Droits par topic : un compte par objet
+# write = publier, read = recevoir
+# Tout ce qui n'est pas liste ici est interdit
+
+# ESP32 des places : publie l'etat des places
+user esp32_places
+topic write smartparking/places/P01
+topic write smartparking/places/P02
+topic write smartparking/status/esp32_places
+
+# ESP32 de la barriere : lit les places et les commandes, publie l'etat
+user esp32_acces
+topic read smartparking/places/P01
+topic read smartparking/places/P02
+topic read smartparking/barriere/commande
+topic write smartparking/barriere/etat
+topic write smartparking/status/esp32_acces
+
+# Serveur Node.js (Fog) : lit les etats, envoie les commandes
+user fog_server
+topic read smartparking/places/P01
+topic read smartparking/places/P02
+topic read smartparking/barriere/etat
+topic read smartparking/status/#
+topic write smartparking/barriere/commande
+topic write smartparking/status/fog_server
