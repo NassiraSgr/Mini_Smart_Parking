@@ -7,7 +7,7 @@ import {
     DoorClosed,
     RefreshCw
 } from "lucide-react";
-
+import Chatbot from "../components/Chatbot";
 import {
     ResponsiveContainer,
     BarChart,
@@ -521,6 +521,7 @@ export default function Dashboard({ utilisateur, onDeconnexion }) {
                     )}
                 </section>
             </main>
+            <Chatbot/>
         </div>
     );
 }

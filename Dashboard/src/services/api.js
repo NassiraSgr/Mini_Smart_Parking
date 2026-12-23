@@ -58,3 +58,12 @@ export async function obtenirAudit(filtres = {}) {
 
     return requeteAPI(`/api/audit?${params.toString()}`);
 }
+
+
+export async function envoyerQuestionChatbot(question) {
+    return requeteAPI("/api/chatbot", {
+        method: "POST",
+        body: JSON.stringify({ question })
+    });
+}
+

@@ -19,6 +19,7 @@ const {
 const auth = require("./auth");
 const audit = require("./audit");
 const historique = require("./historique");
+const chatbot = require("./chatbot");
 const {
     COMMANDES, antiRafale, parkingComplet, tracerCommande, valeurValide
 } = require("./securite");
@@ -38,6 +39,8 @@ app.use(express.json());
 app.use(auth.routeur);
 app.use(audit.routeur);
 app.use(historique.routeur);
+app.use(chatbot.routeur);
+
 
 // Creation du serveur HTTP
 const httpServer = http.createServer(app);
