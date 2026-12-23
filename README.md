@@ -1,178 +1,273 @@
-# 🚗 Mini Smart Parking — Projet IoT
+# Smart Parking System
+### IoT-Based Smart Parking Management with Edge, Fog and Cloud Architecture
 
-## 1. Présentation du projet
+[![PlatformIO](https://img.shields.io/badge/PlatformIO-ESP32-orange)](https://platformio.org/)
+[![MQTT](https://img.shields.io/badge/Protocol-MQTT-blue)](https://mqtt.org/)
+[![Node.js](https://img.shields.io/badge/Backend-Node.js-green)](https://nodejs.org/)
+[![React Native](https://img.shields.io/badge/Mobile-React%20Native-blue)](https://reactnative.dev/)
+[![MongoDB](https://img.shields.io/badge/Database-MongoDB-green)](https://www.mongodb.com/)
 
-Le projet **Mini Smart Parking** consiste à développer un système intelligent de gestion d'un parking à deux places.
+## 1. Project Overview
 
-Le système permet de :
-- Détecter automatiquement si chaque place est libre ou occupée.
-- Afficher l'état des places et l'état global du parking.
-- Contrôler une barrière d'accès motorisée.
-- Transmettre les informations en temps réel grâce au protocole MQTT.
-- Superviser et commander le parking depuis une application mobile.
+Smart Parking is an IoT-based parking management system designed to monitor parking space availability, manage vehicle access through an automated barrier, and provide real-time information through a mobile application.
 
-L'objectif est également de mettre en place une architecture événementielle basée sur MQTT et WebSockets, en remplacement du mécanisme classique de Fetch Polling.
+The project is based on an **Edge–Fog–Cloud architecture**. ESP32 microcontrollers collect sensor data and control physical components, an MQTT broker handles communication, and a Node.js server processes information and provides services to the mobile application.
 
-## 2. Architecture du projet
+The project is developed progressively through three challenges:
 
-Le projet est organisé en quatre parties principales :
+- **Challenge I:** IoT communication and real-time parking management.
+- **Challenge II:** Security, access control, reliability and global audit.
+- **Challenge III:** Local Cloud integration, historical data visualization and AI-assisted anomaly explanation.
+
+## 2. System Architecture
+
+The system follows a distributed architecture composed of three main layers.
+
+### Edge Layer – ESP32
+
+Two ESP32 modules are responsible for interacting with the physical parking system.
+
+**ESP32_Places**
+- Detects vehicle presence using ultrasonic sensors.
+- Monitors the availability of parking spaces P01 and P02.
+- Publishes parking space states through MQTT.
+
+**ESP32_Acces**
+- Controls the automatic entrance barrier using a servo motor.
+- Receives parking space information.
+- Processes barrier commands.
+- Publishes the current barrier state.
+
+### Fog Layer – Node.js and MQTT
+
+The Fog layer handles communication and intermediate processing.
+
+- Mosquitto MQTT broker for message exchange.
+- Node.js and Express server for backend services.
+- WebSocket for real-time communication with the mobile application.
+- Authentication and authorization.
+- Access control and parking capacity management.
+- Audit logging and system event monitoring.
+
+### Cloud Layer – Challenge III
+
+The planned local Cloud layer will extend the existing system with:
+
+- MongoDB for historical IoT data and audit log persistence.
+- React dashboard for temporal visualization and filtering.
+- A simple chatbot for querying historical events and explaining anomalies.
+
+## 3. Technologies Used
+
+| Component | Technologies |
+|---|---|
+| Microcontrollers | ESP32 |
+| Sensors | HC-SR04 ultrasonic sensors |
+| Actuator | Servo motor |
+| Communication | MQTT |
+| MQTT Broker | Eclipse Mosquitto |
+| Embedded Development | Arduino Framework, PlatformIO |
+| Backend | Node.js, Express.js |
+| Real-time Communication | WebSocket |
+| Mobile Application | React Native, Expo |
+| Authentication | JWT and password hashing |
+| Database – Challenge III | MongoDB |
+| Web Dashboard – Challenge III | React |
+| AI Assistant – Challenge III | Rule-based or hybrid approach, optional LLM |
+
+## 4. Main Features
+
+### Challenge I – IoT Communication and Smart Parking
+
+- Real-time detection of vehicle presence.
+- Monitoring of two parking spaces.
+- MQTT-based communication between ESP32 devices.
+- Automated entrance barrier control.
+- Real-time communication between the backend and mobile application.
+- Display of available and occupied parking spaces.
+
+### Challenge II – Security and Reliability
+
+- MQTT authentication using dedicated user accounts.
+- MQTT topic access control through ACL rules.
+- Role-based access management.
+- Administrator and client permissions.
+- Barrier locking when the parking area is full.
+- Emergency and exit command handling.
+- Last Will and Testament (LWT) for device disconnection detection.
+- MQTT QoS and retained messages.
+- Audit logging for system events and unauthorized operations.
+- Rate limiting and access protection.
+
+### Challenge III – Local Cloud, Dashboard and AI Chatbot
+
+Planned features:
+
+**Historical Data Persistence**
+- Store parking space state changes.
+- Record barrier state changes.
+- Track global parking occupancy.
+- Store event sources and timestamps.
+- Persist system and audit logs in MongoDB.
+
+**Dashboard and Temporal Visualization**
+- Display historical parking activity.
+- Visualize parking occupancy over time.
+- Monitor barrier activity.
+- Filter historical events and audit logs.
+- Analyze system activity over selected periods.
+
+**Chatbot for Data Explanation**
+- Summarize parking activity over a given period.
+- Explain denied access attempts.
+- Identify repeated device disconnections.
+- Detect rapid parking state changes (flapping).
+- Generate explanations grounded in actual MongoDB records.
+
+## 5. MQTT Communication
+
+The system uses the following MQTT topics:
+
+| MQTT Topic | Purpose |
+|---|---|
+| `smartparking/places/P01` | Parking space P01 status |
+| `smartparking/places/P02` | Parking space P02 status |
+| `smartparking/barriere/commande` | Barrier control commands |
+| `smartparking/barriere/etat` | Barrier current state |
+| `smartparking/status/esp32_places` | ESP32_Places connection status |
+| `smartparking/status/esp32_acces` | ESP32_Acces connection status |
+| `smartparking/status/fog_server` | Fog server connection status |
+
+MQTT enables lightweight communication between the embedded devices and the backend.
+
+## 6. Repository Structure
 
 ```text
 Mini_Smart_Parking/
 │
+├── Broker/
+│   ├── mosquitto.conf
+│   ├── acl
+│   └── passwd
+│
 ├── ESP32_Places/
-│   └── Gestion des places de parking
+│   └── src/
+│       └── main.cpp
 │
 ├── ESP32_Acces/
-│   └── Gestion de la barrière et de l'affichage LCD
+│   └── src/
+│       └── main.cpp
 │
 ├── Server/
-│   └── Serveur Node.js, MQTT, WebSockets et API REST
+│   ├── server.js
+│   └── ...
 │
-└── Mobile/
-    └── Application mobile React Native
+├── Mobile/
+│   └── ...
+│
+└── README.md
 ```
 
-### Rôle de chaque partie
+*The structure above summarizes the main project directories. It can be expanded to reflect the final repository structure.*
 
-| Partie | Responsabilité |
-|---|---|
-| ESP32_Places | Détecter l'état des deux places et publier les changements via MQTT. |
-| ESP32_Acces | Gérer la barrière, l'écran LCD et les indicateurs lumineux globaux. |
-| Server | Recevoir les messages MQTT, centraliser les états et communiquer avec l'application mobile. |
-| Mobile | Afficher les informations du parking en temps réel et permettre l'ouverture et la fermeture de la barrière. |
+## 7. Installation and Execution
 
-## 3. Ta mission : ESP32_Places
+### Prerequisites
 
-Tu es responsable de la partie **ESP32_Places**.
+- Visual Studio Code
+- PlatformIO extension
+- Node.js and npm
+- Mosquitto MQTT Broker
+- Expo CLI / Expo Go
+- MongoDB Community Server (for Challenge III)
 
-Cette partie utilise un ESP32 et deux capteurs ultrasoniques HC-SR04 pour surveiller les deux places du parking.
+### Step 1 – Clone the repository
 
-### 3.1. Matériel utilisé
-
-- 1 ESP32.
-- 2 capteurs ultrasoniques HC-SR04.
-- 4 LEDs :
-  - LED rouge et LED verte pour P01.
-  - LED rouge et LED verte pour P02.
-
-### 3.2. Connexions GPIO
-
-| Composant | Broche ESP32 |
-|---|---|
-| TRIG P01 | GPIO 5 |
-| ECHO P01 | GPIO 18 |
-| TRIG P02 | GPIO 19 |
-| ECHO P02 | GPIO 21 |
-| LED rouge P01 | GPIO 25 |
-| LED verte P01 | GPIO 26 |
-| LED rouge P02 | GPIO 27 |
-| LED verte P02 | GPIO 14 |
-
-Attention : avec des capteurs HC-SR04 alimentés en 5 V, la sortie ECHO doit être adaptée à 3,3 V avant d'être connectée à l'ESP32.
-
-### 3.3. Fonctionnement attendu
-
-Pour chaque place :
-
-- Si la distance mesurée est inférieure à 50 cm : la place est considérée comme occupée.
-- Si la distance est supérieure à 50 cm : la place est considérée comme libre.
-
-Les LEDs doivent refléter l'état de chaque place :
-
-| État | LED rouge | LED verte |
-|---|---|---|
-| Occupée | Allumée | Éteinte |
-| Libre | Éteinte | Allumée |
-
-### 3.4. Communication MQTT
-
-L'ESP32 doit publier l'état de chaque place sur les topics suivants :
-
-| Place | Topic MQTT |
-|---|---|
-| P01 | `smartparking/places/P01` |
-| P02 | `smartparking/places/P02` |
-
-Les messages attendus sont exactement :
-
-- `Libre`
-- `Occupee`
-
-**Important :** il faut conserver exactement les noms des topics et les valeurs des messages, car les autres parties du projet les utilisent déjà.
-
-La publication doit utiliser :
-- MQTT QoS 1.
-- Le flag Retained activé (`retain = true`).
-- Une publication lors d'un changement d'état, sans générer inutilement des messages identiques en continu.
-
-### 3.5. Configuration réseau
-
-L'ESP32 doit se connecter au Wi-Fi de simulation Wokwi :
-
-- SSID : `Wokwi-GUEST`
-- Mot de passe : vide.
-
-Il doit ensuite se connecter au broker Mosquitto configuré pour le projet.
-
-Ne modifie pas les identifiants MQTT partagés sans coordination avec le reste de l'équipe. Ne publie jamais de mot de passe dans le dépôt GitHub.
-
-## 4. Travail à réaliser
-
-Voici les tâches à effectuer :
-
-1. Cloner le dépôt GitHub.
-2. Ouvrir le dossier `ESP32_Places` avec VS Code et PlatformIO.
-3. Vérifier les connexions des capteurs et des LEDs dans `diagram.json`.
-4. Vérifier le fonctionnement de la détection des deux places.
-5. Vérifier que les LEDs changent correctement selon l'état de chaque place.
-6. Vérifier la connexion au broker Mosquitto.
-7. Vérifier la publication MQTT sur les deux topics.
-8. Vérifier les valeurs publiées (`Libre` et `Occupee`), le QoS et le Retained.
-9. Effectuer des tests avec les deux places simultanément.
-10. Signaler les éventuels bugs ou améliorations avant de modifier l'interface avec les autres modules.
-
-## 5. Comment récupérer le projet ?
-
-Dans un terminal PowerShell :
-
-```powershell
+```bash
 git clone https://github.com/NassiraSgr/Mini_Smart_Parking.git
+
 cd Mini_Smart_Parking
 ```
 
-Ouvrir ensuite le dossier `ESP32_Places` dans VS Code.
+### Step 2 – Start the MQTT Broker
 
-Installer les dépendances PlatformIO si nécessaire, puis compiler et lancer la simulation Wokwi.
+Configure the Mosquitto broker using the configuration files in the `Broker` directory.
 
-## 6. Règles de collaboration
+Start Mosquitto with:
 
-Pour garantir le bon fonctionnement de l'intégration :
-
-- Travailler principalement dans le dossier `ESP32_Places`.
-- Ne pas modifier les topics MQTT sans prévenir l'équipe.
-- Ne pas modifier les formats des messages MQTT.
-- Ne pas modifier les dossiers `ESP32_Acces`, `Server` et `Mobile` sans coordination.
-- Tester les changements avant de les envoyer sur GitHub.
-- Faire des commits avec des messages clairs.
-
-Exemple :
-
-```powershell
-git add ESP32_Places
-git commit -m "Improve ESP32 places detection"
-git push
+```bash
+mosquitto -c mosquitto.conf -v
 ```
 
-## 7. Objectif final
+### Step 3 – Configure and start the backend
 
-L'objectif est que les deux ESP32 fonctionnent ensemble :
+Navigate to the server directory:
 
-- **ESP32_Places** détecte les places et transmet leurs états via MQTT.
-- **ESP32_Acces** reçoit ces états, actualise l'écran LCD et les LEDs globales, puis contrôle la barrière.
-- **Server** centralise les informations et les transmet à l'application mobile via WebSockets.
-- **Mobile** permet de consulter le parking et de commander la barrière.
+```bash
+cd Server
+npm install
+```
 
-La communication entre toutes les parties doit être cohérente et fonctionner en temps réel.
+Configure the environment variables in a local `.env` file using the project's environment template.
 
-**Merci de respecter les topics et les formats MQTT définis dans ce document afin de faciliter l'intégration des différentes parties du projet.**
+Start the server:
+
+```bash
+node server.js
+```
+
+### Step 4 – Run the ESP32 simulations
+
+Open the `ESP32_Places` and `ESP32_Acces` projects in Visual Studio Code.
+
+Build and run each project using PlatformIO and the appropriate Wokwi simulation configuration.
+
+### Step 5 – Run the mobile application
+
+```bash
+cd Mobile
+npm install
+npx expo start
+```
+
+Configure the API and WebSocket addresses to use the host computer's local network IP address when testing on a physical smartphone.
+
+### Step 6 – Challenge III
+
+The MongoDB service, historical data ingestion, React dashboard and chatbot will be configured as part of the third challenge.
+
+## 8. Security Considerations
+
+The project implements several security mechanisms:
+
+- Dedicated MQTT credentials for system components.
+- Topic-based authorization through MQTT ACLs.
+- Password hashing.
+- JWT-based authentication.
+- Role-based access control.
+- Server-side validation of sensitive operations.
+- Audit logs for monitoring system activity.
+
+**Important:** Credentials, passwords, JWT secrets and environment-specific configuration files must never be committed to the public repository.
+
+## 9. Project Objectives
+
+The main objectives are:
+
+- Apply IoT communication protocols in a real-world use case.
+- Design an Edge–Fog–Cloud architecture.
+- Implement real-time data exchange.
+- Secure communication and access to system resources.
+- Develop a mobile interface for parking management.
+- Store and analyze historical IoT data.
+- Explore anomaly detection and AI-assisted explanations.
+
+## 10. Authors
+
+**Project:** Mini Smart Parking  
+**GitHub Repository:** [NassiraSgr/Mini_Smart_Parking](https://github.com/NassiraSgr/Mini_Smart_Parking)
+
+Developed as part of the IoT & Interfacing practical project.
+
+---
+

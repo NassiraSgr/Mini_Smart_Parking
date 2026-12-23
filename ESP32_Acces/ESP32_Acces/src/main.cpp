@@ -12,7 +12,7 @@
 #define LED_ROUGE 26
 
 // Configuration MQTT
-const char* mqtt_server = "host.wokwi.internal";
+const char* mqtt_server = "192.168.137.187";//host.wokwi.internal
 const int mqtt_port = 1883;
 
 const char* mqtt_user = MQTT_USER;

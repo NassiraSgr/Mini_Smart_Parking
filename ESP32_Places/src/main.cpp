@@ -19,7 +19,7 @@
 // ===== CONFIGURATION MQTT =====
 
 // Informations du broker MQTT
-const char* mqtt_server = "192.168.137.187";
+const char* mqtt_server = ".187";// host.wokwi.internal
 const int mqtt_port = 1883;
 
 const char* mqtt_user = MQTT_USER;
@@ -133,6 +133,16 @@ void reconnectMQTT() {
 
             // Signaler que l'objet est en ligne (message conserve par le broker)
             client.publish(topic_status, "online", true);
+            
+
+            // c'est juste pour le teste / a supprime par la suite 
+            bool resultat = client.publish(
+                "smartparking/barriere/commande",
+                "OUVRIR"
+            );
+
+            Serial.print("[TEST ACL] Tentative de publication : ");
+            Serial.println(resultat ? "Acceptee par le client" : "Echec");
 
             // Renvoyer les derniers etats connus apres une coupure
             republierEtats();

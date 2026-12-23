@@ -18,9 +18,9 @@ Dans PowerShell, depuis le dossier `Broker` (chaque commande demande le mot de p
 $env:Path += ";C:\Program Files\mosquitto"
 
 # -c crée le fichier : seulement pour le premier compte, sinon il est écrasé
-mosquitto_passwd -c passwd esp32_places
-mosquitto_passwd passwd esp32_acces
-mosquitto_passwd passwd fog_server
+mosquitto_passwd -c passwd esp32_places #passwd : esp32_places
+mosquitto_passwd passwd esp32_acces #passwd : esp32_acces
+mosquitto_passwd passwd fog_server #passwd : fog_server
 ```
 
 Utiliser des mots de passe nouveaux et différents : l'ancien mot de passe partagé
