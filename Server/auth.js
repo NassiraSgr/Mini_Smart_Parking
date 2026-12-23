@@ -2,9 +2,23 @@
 const express = require("express");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
-const { ajouterLog } = require("./db");
+const { enregistrerAuditMongo } = require("./mongo");
 
 const JWT_SECRET = process.env.JWT_SECRET || "";
+
+
+function ajouterLog({ source, type_objet, categorie, statut, details = "" }) {
+    enregistrerAuditMongo({
+        source,
+        type_objet,
+        categorie,
+        statut,
+        details
+    }).catch(error => {
+        console.error("[ERREUR] Ecriture audit MongoDB :", error.message);
+    });
+}
+
 
 if (JWT_SECRET.length < 32) {
     console.error("[ERREUR] JWT_SECRET absent ou trop court dans .env (32 caracteres minimum)");

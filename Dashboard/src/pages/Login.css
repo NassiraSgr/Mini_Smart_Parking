@@ -1,0 +1,122 @@
+
+.login-page {
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: #0b1220;
+    padding: 20px;
+    font-family: Arial, sans-serif;
+}
+
+.login-card {
+    width: 100%;
+    max-width: 420px;
+    background: #151f30;
+    padding: 40px;
+    border: 1px solid #26354b;
+    border-radius: 18px;
+    color: white;
+}
+
+.login-logo {
+    width: 65px;
+    height: 65px;
+    background: #1e3a5f;
+    color: #60a5fa;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    border-radius: 15px;
+    margin: 0 auto 20px;
+}
+
+.login-card h1 {
+    text-align: center;
+    font-size: 28px;
+    margin-bottom: 8px;
+}
+
+.login-subtitle {
+    color: #94a3b8;
+    text-align: center;
+    margin-bottom: 35px;
+}
+
+.login-card form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.login-card label {
+    font-size: 14px;
+    color: #cbd5e1;
+    margin-top: 8px;
+}
+
+.login-input {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: #0b1220;
+    border: 1px solid #334155;
+    border-radius: 9px;
+    padding: 12px;
+    color: #94a3b8;
+}
+
+.login-input input {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: white;
+    font-size: 14px;
+}
+
+.login-input input::placeholder {
+    color: #64748b;
+}
+
+.password-toggle {
+    background: none;
+    border: none;
+    color: #94a3b8;
+    cursor: pointer;
+    display: flex;
+}
+
+.login-button {
+    margin-top: 18px;
+    padding: 14px;
+    border: none;
+    border-radius: 9px;
+    background: #2563eb;
+    color: white;
+    font-size: 15px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.login-button:hover {
+    background: #1d4ed8;
+}
+
+.login-button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.login-error {
+    color: #f87171;
+    font-size: 13px;
+}
+
+.login-footer {
+    margin-top: 25px;
+    color: #64748b;
+    font-size: 12px;
+    text-align: center;
+}

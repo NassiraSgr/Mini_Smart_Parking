@@ -19,7 +19,7 @@
 // ===== CONFIGURATION MQTT =====
 
 // Informations du broker MQTT
-const char* mqtt_server = ".187";// host.wokwi.internal
+const char* mqtt_server = "host.wokwi.internal";// host.wokwi.internal
 const int mqtt_port = 1883;
 
 const char* mqtt_user = MQTT_USER;

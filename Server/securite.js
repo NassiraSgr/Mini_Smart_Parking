@@ -1,5 +1,17 @@
 // Regles de securite du Fog : anti-rafale, parking complet, valeurs MQTT
-const { ajouterLog } = require("./db");
+const { enregistrerAuditMongo } = require("./mongo");
+
+function ajouterLog({ source, type_objet, categorie, statut, details = "" }) {
+    enregistrerAuditMongo({
+        source,
+        type_objet,
+        categorie,
+        statut,
+        details
+    }).catch(error => {
+        console.error("[ERREUR] Ecriture audit MongoDB :", error.message);
+    });
+}
 
 const CAPACITE_TOTALE = Number(process.env.CAPACITE_TOTALE) || 2;
 

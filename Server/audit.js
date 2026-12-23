@@ -1,28 +1,75 @@
-// API REST : consulter le journal d'audit (admin seulement)
+
 const express = require("express");
-const { CATEGORIES, lireLogs, lireSources } = require("./db");
+const { obtenirDB } = require("./mongo");
 const { verifierToken, exigerAdmin } = require("./auth");
 
 const routeur = express.Router();
 
-// Exemple : GET /api/audit?categorie=COUPURE&source=esp32_places
-routeur.get("/api/audit", verifierToken, exigerAdmin, (req, res) => {
-    const categorie = req.query.categorie ? String(req.query.categorie) : "";
-    const source = req.query.source ? String(req.query.source) : "";
+const CATEGORIES = ["CONNEXION", "COUPURE", "TENTATIVE", "ERREUR"];
 
-    if (categorie && !CATEGORIES.includes(categorie)) {
-        return res.status(400).json({
+routeur.get("/api/audit", verifierToken, exigerAdmin, async (req, res) => {
+    try {
+        const categorie = req.query.categorie
+            ? String(req.query.categorie)
+            : "";
+
+        const source = req.query.source
+            ? String(req.query.source)
+            : "";
+
+        // Vérifier la catégorie demandée
+        if (categorie && !CATEGORIES.includes(categorie)) {
+            return res.status(400).json({
+                success: false,
+                code: "REQUETE_INVALIDE",
+                message: "Categorie inconnue"
+            });
+        }
+
+        // Construire le filtre MongoDB
+        const filtre = {};
+
+        if (categorie) filtre.categorie = categorie;
+        if (source) filtre.source = source;
+
+        const collection = obtenirDB().collection("audit_logs");
+
+        // Récupérer les audits et les sources disponibles
+        const [documents, sources] = await Promise.all([
+            collection.find(filtre)
+                .sort({ timestamp: -1 })
+                .limit(200)
+                .toArray(),
+
+            collection.distinct("source")
+        ]);
+
+        // Garder la compatibilité avec l'ancien format SQLite
+        const data = documents.map(doc => ({
+            ...doc,
+            horodatage: doc.timestamp
+                ? doc.timestamp.toISOString()
+                : ""
+        }));
+
+        res.json({
+            success: true,
+            data,
+            sources: sources.sort()
+        });
+
+    } catch (error) {
+        console.error(
+            "[ERREUR] Lecture audit MongoDB :",
+            error.message
+        );
+
+        res.status(500).json({
             success: false,
-            code: "REQUETE_INVALIDE",
-            message: "Categorie inconnue"
+            code: "ERREUR_INTERNE",
+            message: "Impossible de consulter le journal d'audit"
         });
     }
-
-    res.json({
-        success: true,
-        data: lireLogs({ categorie, source }),
-        sources: lireSources()
-    });
 });
 
 module.exports = { routeur };

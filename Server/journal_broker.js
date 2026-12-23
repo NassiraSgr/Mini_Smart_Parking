@@ -1,7 +1,19 @@
 // Lecture en continu du journal de Mosquitto pour tracer les refus du broker
 const fs = require("fs");
 const path = require("path");
-const { ajouterLog } = require("./db");
+const { enregistrerAuditMongo } = require("./mongo");
+
+function ajouterLog({ source, type_objet, categorie, statut, details = "" }) {
+    enregistrerAuditMongo({
+        source,
+        type_objet,
+        categorie,
+        statut,
+        details
+    }).catch(error => {
+        console.error("[ERREUR] Ecriture audit MongoDB :", error.message);
+    });
+}
 
 const FICHIER = path.resolve(
     __dirname,

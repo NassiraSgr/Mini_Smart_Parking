@@ -10,14 +10,21 @@ const cors = require("cors");
 const mqtt = require("mqtt");
 
 // Modules de securite et d'audit
-const { ajouterLog } = require("./db");
+// const { ajouterLog } = require("./db");
+const {
+    connecterMongoDB, //pour etablir la fonction avec mongo
+    enregistrerEvenementParking, //pour enregistrer les changements d'etat recues depuis mosquitto
+    enregistrerAuditMongo
+} = require("./mongo");
 const auth = require("./auth");
 const audit = require("./audit");
+const historique = require("./historique");
 const {
     COMMANDES, antiRafale, parkingComplet, tracerCommande, valeurValide
 } = require("./securite");
 const { suivreJournalBroker } = require("./journal_broker");
-
+// Connexion a MongoDB avant le demarrage du serveur
+const mongoPret = connecterMongoDB();
 // Initialisation de l'application Express
 const app = express();
 
@@ -30,6 +37,7 @@ app.use(express.json());
 // Routes /api/login et /api/audit
 app.use(auth.routeur);
 app.use(audit.routeur);
+app.use(historique.routeur);
 
 // Creation du serveur HTTP
 const httpServer = http.createServer(app);
@@ -53,6 +61,26 @@ app.get("/api/parking", auth.verifierToken, (req, res) => {
         data: etatParking
     });
 });
+
+// Enregistrer un journal d'audit dans MongoDB
+function ajouterLog({ source, type_objet, categorie, statut, details = "" }) {
+    mongoPret
+        .then(() => {
+            return enregistrerAuditMongo({
+                source,
+                type_objet,
+                categorie,
+                statut,
+                details
+            });
+        })
+        .catch(error => {
+            console.error(
+                "[ERREUR] Ecriture audit MongoDB :",
+                error.message
+            );
+        });
+}
 
 // API REST : commander la barriere (admin seulement)
 app.post("/api/barriere", auth.verifierToken, auth.exigerAdmin, antiRafale, (req, res) => {
@@ -328,7 +356,9 @@ mqttClient.on("connect", () => {
 });
 
 // Lorsqu'un message MQTT est reçu
-mqttClient.on("message", (topic, payload) => {
+mqttClient.on("message", async (topic, payload) => {
+    try {
+        await mongoPret;
 
     const message = payload.toString();
 
@@ -349,12 +379,51 @@ mqttClient.on("message", (topic, payload) => {
     }
 
     // Mettre a jour l'etat global du parking
-    if (topic === "smartparking/places/P01") {
-        etatParking.P01 = message;
-    } else if (topic === "smartparking/places/P02") {
-        etatParking.P02 = message;
-    } else if (topic === "smartparking/barriere/etat") {
-        etatParking.barriere = message;
+    // Enregistrer les changements d'etat dans MongoDB
+    if (
+        topic === "smartparking/places/P01" ||
+        topic === "smartparking/places/P02" ||
+        topic === "smartparking/barriere/etat"
+    ) {
+        let ancienneValeur;
+        let entity;
+        let source;
+
+        if (topic === "smartparking/places/P01") {
+            ancienneValeur = etatParking.P01;
+            entity = "P01";
+            source = "esp32_places";
+            etatParking.P01 = message;
+
+        } else if (topic === "smartparking/places/P02") {
+            ancienneValeur = etatParking.P02;
+            entity = "P02";
+            source = "esp32_places";
+            etatParking.P02 = message;
+
+        } else {
+            ancienneValeur = etatParking.barriere;
+            entity = "barriere";
+            source = "esp32_acces";
+            etatParking.barriere = message;
+        }
+
+        // Enregistrer uniquement si l'etat a change
+        if (ancienneValeur !== message) {
+            enregistrerEvenementParking({
+                source,
+                entity,
+                type: "CHANGEMENT_ETAT",
+                ancienneValeur,
+                nouvelleValeur: message
+            }).catch(error => {
+                console.error(
+                    "Erreur enregistrement evenement MongoDB :",
+                    error.message
+                );
+            });
+        }
+
     } else if (topic.startsWith("smartparking/status/")) {
         traiterStatut(topic, message);
     }
@@ -373,6 +442,13 @@ mqttClient.on("message", (topic, payload) => {
 
     // Transmettre les donnees aux clients connectes
     diffuserAuxClients(donnees);
+
+    } catch (error) {
+        console.error(
+            "Erreur lors du traitement du message MQTT :",
+            error.message
+        );
+    }
 });
 
 // Gestion des erreurs
@@ -412,11 +488,23 @@ suivreJournalBroker();
 // Port du serveur
 const PORT = Number(process.env.PORT) || 3000;
 
-// Demarrer le serveur HTTP et WebSocket
-httpServer.listen(PORT, "0.0.0.0", () => {
-    console.log("--------------------------------");
-    console.log("Smart Parking Server demarre !");
-    console.log("Serveur HTTP : http://localhost:" + PORT);
-    console.log("Serveur WebSocket : ws://localhost:" + PORT);
-    console.log("--------------------------------");
-});
+
+mongoPret
+    .then(() => {
+        console.log("MongoDB est pret. Demarrage du serveur...");
+
+        httpServer.listen(PORT, "0.0.0.0", () => {
+            console.log("--------------------------------");
+            console.log("Smart Parking Server demarre !");
+            console.log("Serveur HTTP : http://localhost:" + PORT);
+            console.log("Serveur WebSocket : ws://localhost:" + PORT);
+            console.log("--------------------------------");
+        });
+    })
+    .catch(error => {
+        console.error(
+            "Demarrage impossible : MongoDB indisponible.",
+            error.message
+        );
+        process.exit(1);
+    });
